@@ -18,6 +18,6 @@ bootstrap:
   n_resamples: 1000
 
 wandb:
-  enabled: true
+  enabled: false
   project: glassbox-icl-transfer
   mode: online        # online | offline | disabled
