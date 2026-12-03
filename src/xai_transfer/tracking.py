@@ -24,3 +24,25 @@ def log_run(cfg: dict, aucs: dict, results, importance) -> None:
         ),
     })
     run.finish()
+
+
+def log_baseline(cfg: dict, results, datasets) -> None:
+    w = cfg.get("wandb", {})
+    if not w.get("enabled", False):
+        return
+    import wandb
+
+    run = wandb.init(
+        project=w["project"],
+        mode=w.get("mode", "online"),
+        config=cfg,
+        name="baseline",
+        job_type="baseline",
+    )
+    mean_auc = results.groupby(["dataset", "model"])["auc"].mean()
+    run.summary.update({f"{d}/{m}/auc": float(v) for (d, m), v in mean_auc.items()})
+    run.log({
+        "baseline_results": wandb.Table(dataframe=results),
+        "baseline_datasets": wandb.Table(dataframe=datasets),
+    })
+    run.finish()

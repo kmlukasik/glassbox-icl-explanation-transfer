@@ -190,3 +190,90 @@ def save_split(
         json.dump(metadata, file, indent=4)
 
     return path
+
+
+def unify_categories(
+    X_train: pd.DataFrame, X_test: pd.DataFrame
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    X_train, X_test = X_train.copy(), X_test.copy()
+    for col in X_train.columns:
+        if col not in X_test.columns:
+            continue
+        both_cat = isinstance(X_train[col].dtype, pd.CategoricalDtype) and isinstance(
+            X_test[col].dtype, pd.CategoricalDtype
+        )
+        if both_cat:
+            cats = set(X_train[col].cat.categories) | set(X_test[col].cat.categories)
+            dtype = pd.CategoricalDtype(sorted(cats, key=str))
+            X_train[col] = X_train[col].astype(dtype)
+            X_test[col] = X_test[col].astype(dtype)
+    return X_train, X_test
+
+
+def load_split(
+    dataset_name: str, input_dir: str | Path = "data/processed"
+) -> tuple[Split, dict]:
+    path = Path(input_dir) / dataset_name
+    files = ["X_train.parquet", "X_test.parquet", "y_train.parquet", "y_test.parquet", "metadata.json"]
+    missing = [f for f in files if not (path / f).exists()]
+    if missing:
+        raise FileNotFoundError(
+            f"Brak plików {missing} w {path}. Uruchom najpierw scripts/prepare_data.py"
+        )
+
+    X_train, X_test = unify_categories(
+        pd.read_parquet(path / "X_train.parquet"), pd.read_parquet(path / "X_test.parquet")
+    )
+    y_train = pd.read_parquet(path / "y_train.parquet").iloc[:, 0]
+    y_test = pd.read_parquet(path / "y_test.parquet").iloc[:, 0]
+    metadata = json.loads((path / "metadata.json").read_text())
+    return Split(X_train, X_test, y_train, y_test), metadata
+
+
+def check_split(s: Split, metadata: dict | None = None, allow_missing: bool = False) -> dict:
+    X, problems = s.X_train, []
+    if list(X.columns) != list(s.X_test.columns):
+        problems.append("kolumny w zbiorze treningowym i testowym się różnią")
+    elif X.dtypes.tolist() != s.X_test.dtypes.tolist():
+        diff = [c for c in X.columns if X[c].dtype != s.X_test[c].dtype]
+        problems.append(f"typy lub kategorie kolumn różnią się między train i test: {diff}")
+    if len(X) != len(s.y_train) or len(s.X_test) != len(s.y_test):
+        problems.append("liczba wierszy cech i etykiet się nie zgadza")
+    for part, y in (("treningowy", s.y_train), ("testowy", s.y_test)):
+        if not set(y.unique()) <= {0, 1}:
+            problems.append(f"etykiety w zbiorze {part} nie są z {{0, 1}}: {sorted(y.unique())}")
+        elif y.nunique() < 2:
+            problems.append(f"zbiór {part} zawiera tylko jedną klasę")
+    bad = X.select_dtypes(exclude=["number", "category", "bool"]).columns.tolist()
+    if bad:
+        problems.append(f"kolumny o nieoczekiwanym typie (oczekiwano liczb lub category): {bad}")
+    if not allow_missing:
+        with_nan = [c for c in X.columns if X[c].isna().any() or s.X_test[c].isna().any()]
+        if with_nan:
+            problems.append(f"brakujące wartości w kolumnach (miały zostać wypełnione): {with_nan}")
+    if metadata:
+        actual = {
+            "n_features": X.shape[1],
+            "train_samples": len(X),
+            "test_samples": len(s.X_test),
+            "train_positive": int(s.y_train.sum()),
+            "test_positive": int(s.y_test.sum()),
+        }
+        for key, value in actual.items():
+            if key in metadata and metadata[key] != value:
+                problems.append(f"metadata.json: {key}={metadata[key]}, a w plikach jest {value}")
+    if problems:
+        raise ValueError("; ".join(problems))
+
+    n_num = X.select_dtypes("number").shape[1]
+    return {
+        "n_train": len(X),
+        "n_test": len(s.X_test),
+        "n_features": X.shape[1],
+        "n_numeric": n_num,
+        "n_categorical": X.shape[1] - n_num,
+        "missing_cells": int(X.isna().sum().sum() + s.X_test.isna().sum().sum()),
+        "constant_features": int((X.nunique(dropna=True) <= 1).sum()),
+        "pos_rate_train": float(s.y_train.mean()),
+        "pos_rate_test": float(s.y_test.mean()),
+    }

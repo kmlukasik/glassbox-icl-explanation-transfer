@@ -1,5 +1,6 @@
 import numpy as np
 from scipy.stats import bootstrap, spearmanr
+from sklearn.metrics import roc_auc_score
 
 
 def summarize(d_ebm, d_pfn, n_resamples=1000, seed=0) -> dict:
@@ -22,4 +23,18 @@ def summarize(d_ebm, d_pfn, n_resamples=1000, seed=0) -> dict:
         "spearman_p": float(p),
         "mean_d_ebm": float(d_ebm.mean()),
         "mean_d_pfn": float(d_pfn.mean()),
+    }
+
+
+def auc_with_ci(y_true, y_score, n_resamples=1000, seed=0, confidence_level=0.95) -> dict:
+    y_true, y_score = np.asarray(y_true), np.asarray(y_score)
+    ci = bootstrap(
+        (y_true, y_score), roc_auc_score, paired=True, vectorized=False,
+        n_resamples=n_resamples, confidence_level=confidence_level,
+        random_state=seed, method="percentile",
+    ).confidence_interval
+    return {
+        "auc": float(roc_auc_score(y_true, y_score)),
+        "auc_ci_low": float(ci.low),
+        "auc_ci_high": float(ci.high),
     }

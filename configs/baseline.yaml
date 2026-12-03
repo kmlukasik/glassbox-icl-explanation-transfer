@@ -1,0 +1,35 @@
+# Eksperyment 1: sprawdzenie początkowej jakości (EBM, XGBoost, TabPFN)
+datasets_config: configs/datasets.yaml  
+data_dir: data/processed               
+datasets: null                           
+seed: 42
+
+min_auc:
+  credit-g: 0.70
+  adult: 0.88
+  magic: 0.88
+
+ebm:                
+  max_rounds: 5000
+  interactions: 0
+
+xgboost:
+  n_estimators: 300
+  learning_rate: 0.05
+  max_depth: 6
+  subsample: 0.8
+  colsample_bytree: 0.8
+
+tabpfn:
+  device: auto
+  predict_batch_size: 1000  
+  max_train_samples: null   
+                            
+
+bootstrap:
+  n_resamples: 1000
+
+wandb:
+  enabled: true
+  project: glassbox-icl-transfer
+  mode: online
