@@ -17,7 +17,7 @@ class Split:
 
 def load_openml(dataset_name: str, dataset_id: int, target: str, output_dir: str | Path = "data/raw") -> tuple[pd.DataFrame, pd.Series]:
 
-    raw_dir = Path(output_dir) / str(dataset_id)
+    raw_dir = Path(output_dir) / str(dataset_name)
     raw_file = raw_dir / "data.parquet"
 
     if raw_file.exists():
