@@ -1,0 +1,44 @@
+# Eksperyment 1D: perturbacje pojedynczych cech (docs/specifications/1D-perturbations.md)
+datasets_config: configs/datasets.yaml
+interim_dir: data/interim
+data_dir: data/processed
+results_dir: models/experiment_1d
+
+datasets: [credit-g, adult, magic]
+seeds: [0, 1, 2, 3, 4]
+test_size: 0.2
+exclude_features: {adult: [education]}
+
+ebm:
+  max_rounds: 5000
+  interactions: 0
+
+tabpfn:
+  device: auto
+  predict_batch_size: 1000
+  eval_max_rows: null        # np. 2000 dla adult, jeśli GPU będzie za wolne
+
+features:
+  top_k_numeric: 3
+  top_k_categorical: 3
+  selection_seed: 0
+  flat_max_rel_importance: 0.05
+  min_support: {abs: 20, frac: 0.01}
+
+perturbation:
+  strategies: [sweep, shape_guided, shift]
+  value_range: {q_min: 0.05, q_max: 0.95}
+  grid: {n_points: 11}
+  shift_std: [-1.0, -0.5, 0.5, 1.0]
+  exclude_levels: [not-specified]
+
+controls:
+  noise_seeds: [100]         # C0: dodatkowe seedy TabPFN na niezmienionych danych
+  random: {n_draws: 4}       # perturbacja losowa: liczba losowań na cechę
+
+metrics:
+  sign_eps: 0.05
+  min_samples: 30
+  bootstrap: {n_resamples: 1000}
+  min_auc: 0.65
+  logit_clip: 1.0e-4

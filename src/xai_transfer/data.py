@@ -7,6 +7,7 @@ import openml
 import pandas as pd
 from sklearn.model_selection import train_test_split
 
+ROW_ID = "row_id"
 
 @dataclass
 class Split:
@@ -277,3 +278,93 @@ def check_split(s: Split, metadata: dict | None = None, allow_missing: bool = Fa
         "pos_rate_train": float(s.y_train.mean()),
         "pos_rate_test": float(s.y_test.mean()),
     }
+
+
+def seed_dir(dataset_name: str, seed: int, root: str | Path = "data/processed") -> Path:
+    """Katalog podziału dla danego seeda: data/processed/<zbiór>/seed_<k>/"""
+    return Path(root) / dataset_name / f"seed_{seed}"
+
+
+def make_seed_split(X: pd.DataFrame, y: pd.Series, test_size: float, seed: int) -> Split:
+    """Stratyfikowany podział, w którym indeks każdej ramki to row_id.
+
+    row_id to numer wiersza w data/interim, więc ta sama próbka ma ten sam
+    identyfikator we wszystkich seedach (inaczej niż w make_split, który
+    resetuje indeks).
+    """
+    if len(X) != len(y):
+        raise ValueError("X i y mają różną liczbę wierszy")
+    if not 0 < test_size < 1:
+        raise ValueError("test_size musi być w przedziale (0, 1)")
+
+    X = X.copy()
+    y = y.copy()
+    X.index = pd.RangeIndex(len(X), name=ROW_ID)
+    y.index = X.index
+
+    X_train, X_test, y_train, y_test = train_test_split(
+        X, y, test_size=test_size, random_state=seed, stratify=y
+    )
+    return Split(X_train, X_test, y_train, y_test)
+
+
+def check_seed_split(split: Split, n_total: int | None = None) -> None:
+    """Sprawdza row_id: unikalne, rozłączne między train i test, zgodne z y."""
+    problems = []
+    tr, te = split.X_train.index, split.X_test.index
+    if tr.name != ROW_ID or te.name != ROW_ID:
+        problems.append(f"indeks musi nazywać się '{ROW_ID}'")
+    if not tr.is_unique or not te.is_unique:
+        problems.append("row_id nie są unikalne")
+    if len(tr.intersection(te)) > 0:
+        problems.append("te same row_id są w train i w test")
+    if not tr.equals(split.y_train.index) or not te.equals(split.y_test.index):
+        problems.append("indeksy X i y się nie zgadzają")
+    if n_total is not None and len(tr) + len(te) != n_total:
+        problems.append(f"train + test = {len(tr) + len(te)}, oczekiwano {n_total}")
+    if problems:
+        raise ValueError("Niepoprawny podział seedowy: " + "; ".join(problems))
+
+
+def save_seed_split(
+    split: Split,
+    dataset_name: str,
+    seed: int,
+    metadata: dict,
+    output_dir: str | Path = "data/processed",
+) -> Path:
+    """Zapisuje podział razem z indeksem row_id (index=True)."""
+    check_seed_split(split)
+    path = seed_dir(dataset_name, seed, output_dir)
+    path.mkdir(parents=True, exist_ok=True)
+
+    split.X_train.to_parquet(path / "X_train.parquet", index=True)
+    split.X_test.to_parquet(path / "X_test.parquet", index=True)
+    split.y_train.to_frame().to_parquet(path / "y_train.parquet", index=True)
+    split.y_test.to_frame().to_parquet(path / "y_test.parquet", index=True)
+    (path / "metadata.json").write_text(json.dumps(metadata, indent=4))
+    return path
+
+
+def load_seed_split(
+    dataset_name: str, seed: int, input_dir: str | Path = "data/processed"
+) -> tuple[Split, dict]:
+    """Wczytuje podział dla seeda; kategorie train/test są ujednolicone."""
+    path = seed_dir(dataset_name, seed, input_dir)
+    files = ["X_train.parquet", "X_test.parquet", "y_train.parquet", "y_test.parquet", "metadata.json"]
+    missing = [f for f in files if not (path / f).exists()]
+    if missing:
+        raise FileNotFoundError(
+            f"Brak plików {missing} w {path}. Uruchom najpierw scripts/prepare_seed_splits.py"
+        )
+
+    X_train, X_test = unify_categories(
+        pd.read_parquet(path / "X_train.parquet"), pd.read_parquet(path / "X_test.parquet")
+    )
+    y_train = pd.read_parquet(path / "y_train.parquet").iloc[:, 0]
+    y_test = pd.read_parquet(path / "y_test.parquet").iloc[:, 0]
+    metadata = json.loads((path / "metadata.json").read_text())
+
+    split = Split(X_train, X_test, y_train, y_test)
+    check_seed_split(split, metadata.get("n_samples"))
+    return split, metadata
