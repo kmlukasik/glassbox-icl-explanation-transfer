@@ -122,16 +122,26 @@ def _spearman(a: np.ndarray, b: np.ndarray) -> float:
     return float(spearmanr(a, b).statistic)
 
 
-def _shape_correlation(rows: pd.DataFrame, pfn_logit_pert: np.ndarray, shape: ShapeFunction) -> float:
-    """Kształt (H2): średni profil TabPFN w punktach siatki sweep vs funkcja kształtu, oba wycentrowane."""
+def sweep_profile(rows: pd.DataFrame, shape: ShapeFunction, clip: float = 1e-4) -> pd.DataFrame:
+    """Profil kształtu jednej cechy: w każdym punkcie siatki sweep średni logit TabPFN po perturbacji
+    i wkład EBM z funkcji kształtu; oba wycentrowane (spec: metryka "Kształt (H2)").
+
+    Bierze tylko wiersze strategii sweep z changed = True.
+    """
+    sweep = rows[(rows["strategy"] == "sweep") & rows["changed"].to_numpy(dtype=bool)]
     col = "value_new" if shape.kind == "continuous" else "level_new"
     profile = (
-        pd.DataFrame({"point": rows[col].to_numpy(), "pfn": pfn_logit_pert})
-        .groupby("point", sort=True)["pfn"].mean()
+        pd.DataFrame({"point": sweep[col].to_numpy(), "pfn": clipped_logit(sweep["p_pfn_pert"], clip)})
+        .groupby("point", sort=True)["pfn"].agg(["mean", "size"])
     )
     ebm = shape.evaluate(profile.index.to_numpy())
-    pfn = profile.to_numpy()
-    return _spearman(ebm - ebm.mean(), pfn - pfn.mean())
+    pfn = profile["mean"].to_numpy()
+    return pd.DataFrame({
+        "point": profile.index.to_numpy(),
+        "n": profile["size"].to_numpy(),
+        "ebm_centered": ebm - ebm.mean(),
+        "pfn_centered": pfn - pfn.mean(),
+    })
 
 
 def seed_metrics(
@@ -153,7 +163,6 @@ def seed_metrics(
 
     changed = long[long["changed"].to_numpy(dtype=bool)].reset_index(drop=True)
     d_ebm_all, d_pfn_all = model_deltas(changed, config.logit_clip)
-    logit_pfn_pert = clipped_logit(changed["p_pfn_pert"], config.logit_clip)
     na = float("nan")
 
     rows = []
@@ -185,7 +194,8 @@ def seed_metrics(
         strategy, feature = record["strategy"], str(record["feature"])
         shape_rho = na
         if enough and strategy == "sweep" and feature in shapes:
-            shape_rho = _shape_correlation(group, logit_pfn_pert[idx], shapes[feature])
+            profile = sweep_profile(group, shapes[feature], config.logit_clip)
+            shape_rho = _spearman(profile["ebm_centered"].to_numpy(), profile["pfn_centered"].to_numpy())
 
         record.update({
             "n_changed": n,
