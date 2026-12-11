@@ -3,6 +3,9 @@ import pandas as pd
 import pytest
 
 from xai_transfer.shape import (
+    ShapeExtractionError,
+    ShapeFunction,
+    check_shape_extraction,
     extract_shape_functions,
     shapes_to_frame,
     verify_shape_functions,
@@ -133,3 +136,55 @@ def test_real_ebm_shape_functions_match_ebm_contributions():
     assert max(errors.values()) < 1e-6, errors
     assert shapes["x"].trend() < -0.5  # wkład maleje wraz z x
     assert shapes["x"].importance > shapes["noise"].importance
+
+
+class AdditiveEBM:
+    """Atrapa EBM z wkładami liczonymi z podanych funkcji kształtu."""
+
+    def __init__(self, shapes):
+        self.shapes = shapes
+        self.term_names_ = list(shapes)
+
+    def eval_terms(self, X):
+        return np.column_stack([self.shapes[f].evaluate(X[f]) for f in self.term_names_])
+
+
+def toy_shapes(age_scores=(-0.6, 0.1, 0.5)):
+    return {
+        "age": ShapeFunction("age", "continuous", np.array(age_scores),
+                             edges=np.array([20.0, 35.0, 50.0, 70.0])),
+        "job": ShapeFunction("job", "nominal", np.array([0.3, -0.2, 0.0]), categories=("a", "b", "c")),
+    }
+
+
+@pytest.fixture
+def toy_X():
+    rng = np.random.default_rng(0)
+    return pd.DataFrame({
+        "age": pd.Series(rng.integers(20, 70, 50), dtype="uint8"),
+        "job": pd.Series(rng.choice(["a", "b", "c"], 50), dtype=pd.CategoricalDtype(["a", "b", "c"])),
+    })
+
+
+def test_check_shape_extraction_passes_and_returns_errors(toy_X):
+    shapes = toy_shapes()
+    assert check_shape_extraction(AdditiveEBM(shapes), toy_X, shapes) == {"age": 0.0, "job": 0.0}
+
+
+def test_check_shape_extraction_raises_and_names_feature(toy_X):
+    with pytest.raises(ShapeExtractionError, match="age"):
+        check_shape_extraction(AdditiveEBM(toy_shapes()), toy_X, toy_shapes(age_scores=(-0.6, 0.1, 0.6)))
+
+
+def test_check_shape_extraction_tolerance(toy_X):
+    model, slightly_off = AdditiveEBM(toy_shapes()), toy_shapes(age_scores=(-0.6, 0.1, 0.5 + 1e-9))
+    check_shape_extraction(model, toy_X, slightly_off)  # 1e-9 < 1e-8: przechodzi
+    with pytest.raises(ShapeExtractionError):
+        check_shape_extraction(model, toy_X, slightly_off, tol=1e-10)
+
+
+def test_check_shape_extraction_nan_is_an_error(toy_X):
+    shapes = toy_shapes()
+    shapes["job"] = ShapeFunction("job", "nominal", np.array([0.3, -0.2]), categories=("a", "b"))  # brak "c" -> NaN
+    with pytest.raises(ShapeExtractionError, match="job"):
+        check_shape_extraction(AdditiveEBM(toy_shapes()), toy_X, shapes)
