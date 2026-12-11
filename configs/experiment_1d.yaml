@@ -34,7 +34,6 @@ perturbation:
 
 controls:
   noise_seeds: [100]         # C0: dodatkowe seedy TabPFN na niezmienionych danych
-  random: {n_draws: 4}       # perturbacja losowa: liczba losowań na cechę
 
 metrics:
   sign_eps: 0.05

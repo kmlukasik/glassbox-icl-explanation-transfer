@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from xai_transfer.perturbation_setup import PerturbationConfig, rank_features, roles_from_ranking
+from xai_transfer.perturbation_setup import rank_features, roles_from_ranking
 from xai_transfer.perturbation_strategies import _bin_index
 from xai_transfer.shape import ShapeFunction
 
@@ -70,11 +70,6 @@ def load_feature_selection(dataset: str, data_dir: str | Path = "data/processed"
 # Dobrze obsadzone wartości
 # ---------------------------------------------------------------------------
 
-def min_support_from_cfg(cfg: dict, n_train: int) -> float:
-    """Próg obsadzenia z configu: max(abs, frac * n_train)."""
-    return PerturbationConfig.from_cfg(cfg).min_support(n_train)
-
-
 def _train_counts(shape: ShapeFunction, X_train: pd.DataFrame) -> np.ndarray:
     """Liczba próbek treningowych w każdym przedziale / poziomie funkcji kształtu."""
     if shape.kind == "continuous":
@@ -82,14 +77,6 @@ def _train_counts(shape: ShapeFunction, X_train: pd.DataFrame) -> np.ndarray:
         return np.bincount(bins, minlength=len(shape.scores))
     counts = X_train[shape.feature].astype(str).value_counts()
     return np.array([int(counts.get(c, 0)) for c in shape.categories])
-
-
-def bin_support(shape: ShapeFunction, X_train: pd.DataFrame, min_support: float) -> pd.DataFrame:
-    """Tabela przedziałów / poziomów: wkład EBM, liczność w treningu i flaga obsadzenia."""
-    table = shape.to_frame()
-    table["n_train"] = _train_counts(shape, X_train)
-    table["well_populated"] = table["n_train"] >= min_support
-    return table
 
 
 def is_well_populated(
@@ -118,21 +105,3 @@ def well_populated_mask(
         {f: is_well_populated(shapes[f], X[f], X_train, min_support) for f in features},
         index=X.index,
     )
-
-
-def add_support_flags(
-    table: pd.DataFrame,
-    shapes: dict[str, ShapeFunction],
-    X_train: pd.DataFrame,
-    min_support: float,
-) -> pd.DataFrame:
-    """Dodaje do tabeli perturbacji kolumny old_supported i new_supported."""
-    table = table.copy()
-    table["old_supported"] = False
-    table["new_supported"] = False
-    for feature, rows in table.groupby("feature", observed=True):
-        shape = shapes[str(feature)]
-        cols = ("value_old", "value_new") if shape.kind == "continuous" else ("level_old", "level_new")
-        for col, flag in zip(cols, ("old_supported", "new_supported")):
-            table.loc[rows.index, flag] = is_well_populated(shape, rows[col], X_train, min_support)
-    return table
