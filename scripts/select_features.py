@@ -1,7 +1,5 @@
-"""Wybór cech do eksperymentu 1D: raz na zbiór, na EBM z seeda features.selection_seed.
-
-Uruchomienie: uv run --no-sync python scripts/select_features.py --config configs/experiment_1d.yaml
-Wynik:        data/processed/<zbiór>/feature_selection.parquet + shapes_seed<k>.parquet
+"""Wybór cech do eksperymentu 1D na EBM z seeda selection_seed
+Uruchomienie:  uv run --no-sync python scripts/select_features.py --config configs/experiment_1d.yaml
 """
 
 import argparse
@@ -13,6 +11,7 @@ from xai_transfer.data import load_seed_split
 from xai_transfer.features import save_feature_selection, select_features
 from xai_transfer.models import train_ebm
 from xai_transfer.shape import check_shape_extraction, extract_shape_functions, shapes_to_frame
+
 
 def main(cfg_path: str) -> None:
     cfg = yaml.safe_load(Path(cfg_path).read_text())

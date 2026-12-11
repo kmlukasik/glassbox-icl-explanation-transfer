@@ -1,18 +1,4 @@
-"""Tabele i wykresy wyników eksperymentu 1D (issue #19: "Wykresy i tabele z wyników").
-
-Tabele (CSV, dla ludzi):
-- T1 metrics_report_table: tabela zagregowanych metryk, średnia ± std po seedach (spec: "Zapisywane dane")
-- T2 control_report_table: kontrola H3 – cecha płaska vs cechy ważne vs szum C0
-
-Wykresy (po jednym na hipotezę ze specyfikacji):
-- W1 plot_sign_agreement: H1 kierunek – zgodność znaku z przedziałem ufności, linia 0,5
-- W2 plot_delta_scatter:  H2 wielkość – ΔEBM vs ΔTabPFN dla jednej cechy
-- W3 plot_shape_profile:  H2 kształt – profil TabPFN wzdłuż siatki sweep vs funkcja kształtu EBM
-- W4 plot_control:        H3 kontrola – średnie |ΔTabPFN| cechy płaskiej, ważnych i szum C0
-
-Werdykty "hipoteza wspierana / niewspierana" (sekcja "Interpretacja") nie są tu liczone (#13).
-Wykresy używają obiektowego API matplotlib (Figure), więc nie zależą od okienkowego backendu.
-"""
+"""Tabele (CSV) i wykresy wyników eksperymentu 1D."""
 
 from __future__ import annotations
 
@@ -25,7 +11,6 @@ from matplotlib.figure import Figure
 from xai_transfer.metrics import model_deltas, sweep_profile
 from xai_transfer.shape import ShapeFunction
 
-# Kolejność metryk w tabeli raportowej: H1 -> H2 -> decyzje
 REPORT_METRICS = [
     "n_changed", "frac_sign", "sign_agreement", "sign_ci_low", "sign_ci_high",
     "spearman", "shape_spearman", "mean_abs_d_ebm", "mean_abs_d_pfn", "flip_ebm", "flip_pfn",
@@ -36,12 +21,12 @@ STRATEGY_ORDER = {"sweep": 0, "shape_guided": 1, "shift": 2}
 
 
 def feature_label(name) -> str:
-    """Etykieta cechy do tabel i wykresów (magic ma dwukropki w nazwach z OpenML: 'fAlpha:')."""
+    """Zwraca nazwę cechy bez końcowego dwukropka (nazwy z OpenML w magic)."""
     return str(name).rstrip(":")
 
 
 def format_mean_std(mean: float, std: float, digits: int = 3) -> str:
-    """'0.812 ± 0.031'; 'NA' dla brakującej średniej; sama średnia, gdy std nie istnieje (1 seed)."""
+    """Formatuje 'średnia ± std'; 'NA' dla brakującej średniej."""
     if pd.isna(mean):
         return "NA"
     if pd.isna(std):
@@ -57,16 +42,12 @@ def _sorted(df: pd.DataFrame, keys: list[str]) -> pd.DataFrame:
     return order.sort_values(["dataset", "_role", *keys, "_strategy"]).drop(columns=["_role", "_strategy"])
 
 
-# ---------------------------------------------------------------------------
-# Tabele
-# ---------------------------------------------------------------------------
-
 def metrics_report_table(aggregated: pd.DataFrame, digits: int = 3) -> pd.DataFrame:
-    """T1: wynik aggregate_seeds jako tabela 'średnia ± std' (jeden wiersz na zbiór × cechę × strategię)."""
+    """Zwraca wynik aggregate_seeds jako tabelę 'średnia ± std'."""
     out = aggregated[["dataset", "feature", "kind", "role", "strategy", "n_seeds"]].copy()
     for metric in REPORT_METRICS:
         if f"{metric}_mean" in aggregated:
-            d = 1 if metric == "n_changed" else digits  # liczności: jedna cyfra po przecinku
+            d = 1 if metric == "n_changed" else digits
             out[metric] = [
                 format_mean_std(m, s, d)
                 for m, s in zip(aggregated[f"{metric}_mean"], aggregated[f"{metric}_std"])
@@ -76,7 +57,7 @@ def metrics_report_table(aggregated: pd.DataFrame, digits: int = 3) -> pd.DataFr
 
 
 def control_report_table(control: pd.DataFrame, digits: int = 3) -> pd.DataFrame:
-    """T2: wynik control_comparison (wiele seedów) uśredniony po seedach, jako 'średnia ± std'."""
+    """Zwraca wynik control_comparison uśredniony po seedach jako tabelę 'średnia ± std'."""
     metrics = [m for m in CONTROL_METRICS if m in control]
     grouped = control.groupby(["dataset", "strategy"], observed=True, sort=True)
     out = grouped.agg(flat_feature=("flat_feature", "first"), n_seeds=("seed", "nunique"))
@@ -89,22 +70,14 @@ def control_report_table(control: pd.DataFrame, digits: int = 3) -> pd.DataFrame
 
 
 def save_report_table(table: pd.DataFrame, name: str, out_dir: str | Path = "reports") -> Path:
-    """Zapis tabeli raportowej do CSV (czytelny w Excelu i na GitHubie)."""
     path = Path(out_dir) / f"{name}.csv"
     path.parent.mkdir(parents=True, exist_ok=True)
     table.to_csv(path, index=False, encoding="utf-8")
     return path
 
 
-# ---------------------------------------------------------------------------
-# Wykresy
-# ---------------------------------------------------------------------------
-
 def plot_sign_agreement(metrics: pd.DataFrame, dataset: str) -> Figure:
-    """W1 (H1): zgodność znaku z bootstrapowym przedziałem ufności, każdy seed osobno, linia 0,5.
-
-    metrics: wynik seed_metrics dla wielu seedów (połączony).
-    """
+    """Rysuje zgodność znaku z przedziałem ufności dla każdej cechy, strategii i seeda (H1)."""
     data = _sorted(metrics[metrics["dataset"] == dataset].copy(), ["feature"])
     data = data.dropna(subset=["sign_agreement"])
     labels = list(dict.fromkeys(f"{feature_label(f)} / {s}" for f, s in zip(data["feature"], data["strategy"])))
@@ -132,7 +105,7 @@ def plot_sign_agreement(metrics: pd.DataFrame, dataset: str) -> Figure:
 
 
 def plot_delta_scatter(long: pd.DataFrame, feature: str, clip: float = 1e-4) -> Figure:
-    """W2 (H2 wielkość): ΔEBM vs ΔTabPFN dla jednej cechy (jeden zbiór, jeden seed), kolor = strategia."""
+    """Rysuje ΔEBM względem ΔTabPFN dla jednej cechy (H2, wielkość)."""
     rows = long[(long["feature"] == feature) & long["changed"].to_numpy(dtype=bool)]
     if rows.empty:
         raise ValueError(f"Brak zmienionych wierszy dla cechy '{feature}'")
@@ -154,7 +127,7 @@ def plot_delta_scatter(long: pd.DataFrame, feature: str, clip: float = 1e-4) -> 
 
 
 def plot_shape_profile(long: pd.DataFrame, shape: ShapeFunction, clip: float = 1e-4) -> Figure:
-    """W3 (H2 kształt): profil TabPFN wzdłuż siatki sweep i funkcja kształtu EBM, oba wycentrowane."""
+    """Rysuje profil TabPFN wzdłuż siatki sweep na tle funkcji kształtu EBM (H2, kształt)."""
     rows = long[long["feature"] == shape.feature]
     profile = sweep_profile(rows, shape, clip)
     if profile.empty:
@@ -170,7 +143,7 @@ def plot_shape_profile(long: pd.DataFrame, shape: ShapeFunction, clip: float = 1
         x = np.arange(len(profile))
         ax.set_xticks(x, profile["point"].astype(str), rotation=30, ha="right")
         ax.set_xlabel(feature_label(shape.feature))
-        styles = ("o", "s")  # kategorie nie mają kolejności, więc bez linii między punktami
+        styles = ("o", "s")  # kategorie bez linii między punktami
     ax.plot(x, profile["ebm_centered"], styles[0], label="EBM: funkcja kształtu")
     ax.plot(x, profile["pfn_centered"], styles[1], label="TabPFN: średni logit po perturbacji")
     ax.axhline(0, color="grey", lw=0.8)
@@ -181,7 +154,7 @@ def plot_shape_profile(long: pd.DataFrame, shape: ShapeFunction, clip: float = 1
 
 
 def plot_control(control: pd.DataFrame, dataset: str) -> Figure:
-    """W4 (H3): średnie |ΔTabPFN| cechy płaskiej vs cechy ważne (+ szum C0), średnia ± std po seedach."""
+    """Rysuje średnie |ΔTabPFN| cechy płaskiej, cech ważnych i szum C0 (H3)."""
     data = control[control["dataset"] == dataset]
     grouped = data.groupby("strategy", observed=True)
     strategies = sorted(grouped.groups, key=lambda s: STRATEGY_ORDER.get(s, 9))

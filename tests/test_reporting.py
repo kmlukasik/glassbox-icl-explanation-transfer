@@ -3,7 +3,7 @@ import pandas as pd
 import pytest
 from matplotlib.figure import Figure
 
-from test_metrics_1d import make_long  # wspólny generator tabeli długiej z testów metryk
+from test_metrics_1d import make_long
 from xai_transfer.metrics import aggregate_seeds, control_comparison, seed_metrics
 from xai_transfer.reporting import (
     control_report_table,

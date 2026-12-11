@@ -52,7 +52,7 @@ def sigmoid(z):
 
 
 def make_long(pfn_logit, n_eval=120, seed=0, dataset="toy"):
-    """Tabela długa z generatora + atrapy modeli (EBM addytywny, 'TabPFN' = funkcja logitu EBM)."""
+    """Buduje tabelę długą z generatora i atrap modeli (TabPFN = pfn_logit(logit EBM))."""
     train, X = make_data(n_eval=n_eval)
     shapes = make_shapes()
     table = generate_perturbations(X, train, shapes, ROLES)
@@ -114,7 +114,7 @@ def test_model_identical_to_ebm_agrees_perfectly():
     m = seed_metrics(long, shapes)
     x = row(m, "x", "sweep")
     assert x["sign_agreement"] == 1.0 and x["sign_ci_low"] == 1.0
-    # ~1, nie dokładnie 1: przejście logit -> p -> logit daje błędy rzędu 1e-16, które rozbijają remisy rang
+    # logit -> p -> logit daje błędy rzędu 1e-16, które rozbijają remisy rang
     assert x["spearman"] == pytest.approx(1.0, abs=0.01)
     assert x["shape_spearman"] == pytest.approx(1.0)
     assert row(m, "job", "sweep")["shape_spearman"] == pytest.approx(1.0)

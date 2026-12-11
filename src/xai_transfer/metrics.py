@@ -45,14 +45,7 @@ def auc_with_ci(y_true, y_score, n_resamples=1000, seed=0, confidence_level=0.95
     }
 
 
-
-
-# ---------------------------------------------------------------------------
-# Eksperyment 1D: metryki z tabeli długiej (spec: "Skala porównania", "Metryki")
-# ---------------------------------------------------------------------------
-
-# Tabela długa: jeden wiersz na próbkę × cechę × strategię × wariant × seed.
-# Kolumny ze specyfikacji ("Zapisywane dane") + level_old/level_new z generatora (cechy kategoryczne).
+# Tabela długa eksperymentu 1D: wiersz = próbka × cecha × strategia × wariant × seed
 LONG_COLUMNS = [
     "dataset", "seed", "feature", "kind", "role", "strategy", "variant", "sample_idx", "y_true",
     "value_old", "value_new", "level_old", "level_new", "changed",
@@ -84,13 +77,13 @@ class MetricsConfig:
 
 
 def clipped_logit(p, clip: float = 1e-4) -> np.ndarray:
-    """logit(p) z p przyciętym do [clip, 1 - clip] (spec: 1e-4)."""
+    """Zwraca logit(p) z p przyciętym do [clip, 1 - clip]."""
     p = np.clip(np.asarray(p, dtype=float), clip, 1.0 - clip)
     return np.log(p) - np.log1p(-p)
 
 
 def model_deltas(long: pd.DataFrame, clip: float = 1e-4) -> tuple[np.ndarray, np.ndarray]:
-    """ΔEBM = różnica logitów EBM (== ShapeFunction.delta), ΔTabPFN = różnica przyciętych logitów."""
+    """Zwraca ΔEBM i ΔTabPFN w logitach."""
     d_ebm = long["logit_ebm_pert"].to_numpy(dtype=float) - long["logit_ebm_base"].to_numpy(dtype=float)
     d_pfn = clipped_logit(long["p_pfn_pert"], clip) - clipped_logit(long["p_pfn_base"], clip)
     return d_ebm, d_pfn
@@ -103,10 +96,9 @@ def check_long_table(long: pd.DataFrame) -> None:
 
 
 def _bootstrap_mean_ci(hits: np.ndarray, n_resamples: int, confidence_level: float, seed: int):
-    """Percentylowy bootstrap średniej z wektora 0/1.
+    """Zwraca percentylowy przedział bootstrap średniej z wektora 0/1.
 
-    Średnia z próby bootstrapowej wektora 0/1 ma rozkład Binomial(n, p̂) / n, więc losujemy
-    od razu z rozkładu dwumianowego (to samo co klasyczny bootstrap, bez macierzy n × B).
+    Średnia z próby bootstrapowej wektora 0/1 ma rozkład Binomial(n, p) / n, więc losujemy z niego wprost.
     """
     n, p_hat = len(hits), float(hits.mean())
     means = np.random.default_rng(seed).binomial(n, p_hat, size=n_resamples) / n
@@ -116,18 +108,14 @@ def _bootstrap_mean_ci(hits: np.ndarray, n_resamples: int, confidence_level: flo
 
 
 def _spearman(a: np.ndarray, b: np.ndarray) -> float:
-    """Spearman; NA, gdy któryś wektor jest stały (spec: wtedy patrzymy na średnie |Δ|)."""
+    """Zwraca korelację Spearmana albo NA, gdy któryś wektor jest stały."""
     if len(a) < 2 or np.all(a == a[0]) or np.all(b == b[0]):
         return float("nan")
     return float(spearmanr(a, b).statistic)
 
 
 def sweep_profile(rows: pd.DataFrame, shape: ShapeFunction, clip: float = 1e-4) -> pd.DataFrame:
-    """Profil kształtu jednej cechy: w każdym punkcie siatki sweep średni logit TabPFN po perturbacji
-    i wkład EBM z funkcji kształtu; oba wycentrowane (spec: metryka "Kształt (H2)").
-
-    Bierze tylko wiersze strategii sweep z changed = True.
-    """
+    """Zwraca wycentrowany wkład EBM i średni logit TabPFN w punktach siatki sweep (changed = True)."""
     sweep = rows[(rows["strategy"] == "sweep") & rows["changed"].to_numpy(dtype=bool)]
     col = "value_new" if shape.kind == "continuous" else "level_new"
     profile = (
@@ -150,11 +138,7 @@ def seed_metrics(
     config: MetricsConfig | None = None,
     bootstrap_seed: int = 0,
 ) -> pd.DataFrame:
-    """Metryki dla jednego zbioru i jednego seeda: jeden wiersz na cechę × strategię.
-
-    shapes to funkcje kształtu EBM z tego samego seeda (potrzebne tylko do metryki kształtu).
-    Wiersze z changed = False nie wchodzą do metryk; przy < min_samples próbkach metryka = NA.
-    """
+    """Liczy metryki jednego zbioru i seeda (wiersz na cechę × strategię), pomijając changed = False."""
     config = config or MetricsConfig()
     check_long_table(long)
     for key in ("dataset", "seed"):
@@ -172,7 +156,7 @@ def seed_metrics(
         n = len(idx)
         enough = n >= config.min_samples
 
-        # Kierunek (H1): tylko |ΔEBM| > sign_eps
+        # zgodność znaku tylko dla |ΔEBM| > sign_eps
         passed = np.abs(d_ebm) > config.sign_eps
         n_sign = int(passed.sum())
         if n_sign >= config.min_samples:
@@ -184,7 +168,6 @@ def seed_metrics(
         else:
             sign_agreement = ci_low = ci_high = na
 
-        # Decyzje: próg 0,5 (klasa pozytywna, gdy p > 0,5)
         def flips(model):
             base = group[f"p_{model}_base"].to_numpy(dtype=float) > 0.5
             pert = group[f"p_{model}_pert"].to_numpy(dtype=float) > 0.5
@@ -217,17 +200,12 @@ def seed_metrics(
 
 
 def c0_noise(p_pfn_seed_a, p_pfn_seed_b, clip: float = 1e-4) -> float:
-    """C0: średnie |różnicy logitów| TabPFN z dwóch seedów na niezmienionych danych."""
+    """Zwraca szum C0: średnie |różnicy logitów| TabPFN z dwóch seedów na tych samych danych."""
     return float(np.mean(np.abs(clipped_logit(p_pfn_seed_a, clip) - clipped_logit(p_pfn_seed_b, clip))))
 
 
 def control_comparison(metrics: pd.DataFrame, c0: pd.DataFrame | None = None) -> pd.DataFrame:
-    """Kontrola (H3): średnie |ΔTabPFN| cechy płaskiej vs cechy ważne i vs szum C0.
-
-    metrics: wynik seed_metrics (jeden lub wiele seedów / zbiorów),
-    c0: opcjonalnie tabela z kolumnami dataset, seed, c0_mean_abs_d_pfn.
-    Jeden wiersz na zbiór × seed × strategię.
-    """
+    """Porównuje średnie |ΔTabPFN| cechy płaskiej z cechami ważnymi i szumem C0."""
     keys = ["dataset", "seed", "strategy"]
     flat = metrics[metrics["role"] == "flat"].groupby(keys, observed=True).agg(
         flat_feature=("feature", "first"), flat_mean_abs_d_pfn=("mean_abs_d_pfn", "mean")
@@ -243,7 +221,7 @@ def control_comparison(metrics: pd.DataFrame, c0: pd.DataFrame | None = None) ->
 
 
 def aggregate_seeds(metrics: pd.DataFrame, by: list[str] | None = None) -> pd.DataFrame:
-    """Średnia i odchylenie standardowe metryk po seedach (spec: raportujemy mean ± std z 5 seedów)."""
+    """Zwraca średnią i odchylenie standardowe metryk po seedach."""
     by = by or ["dataset", "feature", "kind", "role", "strategy"]
     values = [c for c in metrics.columns if c not in by + ["seed"] and pd.api.types.is_numeric_dtype(metrics[c])]
     grouped = metrics.groupby(by, observed=True, sort=True)[values]

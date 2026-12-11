@@ -136,16 +136,13 @@ SHAPE_TOL = 1e-8
 
 
 class ShapeExtractionError(ValueError):
-    """Funkcje kształtu nie odtwarzają wkładów EBM; przebieg eksperymentu trzeba przerwać."""
+    """Funkcje kształtu nie odtwarzają wkładów EBM."""
 
 
 def check_shape_extraction(
     ebm, X: pd.DataFrame, shapes: dict[str, ShapeFunction], tol: float = SHAPE_TOL
 ) -> dict[str, float]:
-    """verify_shape_functions, które przerywa przebieg, gdy błąd którejś cechy >= tol (spec: 1e-8).
-
-    Zwraca maksymalny błąd na cechę (do zapisania w logach przebiegu).
-    """
+    """Zwraca błędy z verify_shape_functions albo rzuca wyjątek, gdy któryś jest >= tol."""
     errors = verify_shape_functions(ebm, X, shapes)
     bad = [f"{name}: {err:.2e}" for name, err in errors.items() if not err < tol]  # NaN też jest błędem
     if bad:

@@ -1,7 +1,5 @@
-"""Tworzy osobny podział train/test dla każdego seeda z danych w data/interim.
-
-Uruchomienie: uv run --no-sync python scripts/prepare_seed_splits.py --config configs/experiment_1d.yaml
-Wynik:        data/processed/<zbiór>/seed_<k>/{X,y}_{train,test}.parquet + metadata.json
+"""Podziały train/test dla seedów eksperymentu 1D (data/processed/<zbiór>/seed_<k>/)
+Uruchomienie:  uv run --no-sync python scripts/prepare_seed_splits.py --config configs/experiment_1d.yaml
 """
 
 import argparse

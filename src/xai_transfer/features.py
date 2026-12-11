@@ -1,11 +1,4 @@
-"""Wybór cech do eksperymentu 1D i maska dobrze obsadzonych wartości.
-
-Zgodnie ze specyfikacją (docs/specifications/1D-perturbations.md):
-- zestaw cech wyznaczamy raz na zbiór, na EBM z seeda `features.selection_seed`,
-  i używamy go we wszystkich seedach,
-- wartość jest "dobrze obsadzona", gdy jej przedział (cecha numeryczna) lub poziom
-  (cecha kategoryczna) ma co najmniej max(20, 1% próbek treningowych) próbek.
-"""
+"""Wybór cech do perturbacji i maska dobrze obsadzonych wartości."""
 
 from __future__ import annotations
 
@@ -19,15 +12,8 @@ from xai_transfer.perturbation_strategies import _bin_index
 from xai_transfer.shape import ShapeFunction
 
 
-# ---------------------------------------------------------------------------
-# Wybór cech
-# ---------------------------------------------------------------------------
-
 def select_features(shapes: dict[str, ShapeFunction], cfg: dict, dataset: str) -> pd.DataFrame:
-    """Ranking cech z rolami top / flat / other według sekcji `features` configu.
-
-    Cechy z `exclude_features[dataset]` (np. education w adult) nie biorą udziału.
-    """
+    """Zwraca ranking cech z rolami według sekcji features i exclude_features configu."""
     fc = cfg.get("features", {})
     exclude = list(cfg.get("exclude_features", {}).get(dataset, []))
     unknown = sorted(set(exclude) - set(shapes))
@@ -58,7 +44,7 @@ def save_feature_selection(ranking: pd.DataFrame, dataset: str, data_dir: str | 
 
 
 def load_feature_selection(dataset: str, data_dir: str | Path = "data/processed") -> tuple[pd.DataFrame, dict[str, str]]:
-    """Zwraca ranking i słownik ról {cecha: "top" | "flat"} gotowy dla generatora."""
+    """Wczytuje ranking i zwraca go razem ze słownikiem ról dla generatora."""
     path = feature_selection_path(dataset, data_dir)
     if not path.exists():
         raise FileNotFoundError(f"Brak {path}. Uruchom najpierw scripts/select_features.py")
@@ -66,12 +52,8 @@ def load_feature_selection(dataset: str, data_dir: str | Path = "data/processed"
     return ranking, roles_from_ranking(ranking)
 
 
-# ---------------------------------------------------------------------------
-# Dobrze obsadzone wartości
-# ---------------------------------------------------------------------------
-
 def _train_counts(shape: ShapeFunction, X_train: pd.DataFrame) -> np.ndarray:
-    """Liczba próbek treningowych w każdym przedziale / poziomie funkcji kształtu."""
+    """Zwraca liczbę próbek treningowych w każdym binie lub poziomie funkcji kształtu."""
     if shape.kind == "continuous":
         bins = _bin_index(shape, X_train[shape.feature].to_numpy(dtype=float))
         return np.bincount(bins, minlength=len(shape.scores))
@@ -82,7 +64,7 @@ def _train_counts(shape: ShapeFunction, X_train: pd.DataFrame) -> np.ndarray:
 def is_well_populated(
     shape: ShapeFunction, values, X_train: pd.DataFrame, min_support: float
 ) -> np.ndarray:
-    """Dla każdej wartości: czy leży w dobrze obsadzonym przedziale / poziomie."""
+    """Sprawdza, czy wartości leżą w binach lub poziomach z co najmniej min_support próbkami."""
     counts = _train_counts(shape, X_train)
     if shape.kind == "continuous":
         bins = _bin_index(shape, np.asarray(values, dtype=float))
@@ -99,7 +81,7 @@ def well_populated_mask(
     min_support: float,
     features: list[str] | None = None,
 ) -> pd.DataFrame:
-    """Maska bool (próbki × cechy): czy obecna wartość próbki jest dobrze obsadzona."""
+    """Zwraca maskę próbki × cechy: czy wartość próbki jest dobrze obsadzona."""
     features = list(shapes) if features is None else features
     return pd.DataFrame(
         {f: is_well_populated(shapes[f], X[f], X_train, min_support) for f in features},

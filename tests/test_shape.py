@@ -138,10 +138,8 @@ def test_real_ebm_shape_functions_match_ebm_contributions():
     assert shapes["x"].importance > shapes["noise"].importance
 
 
-# --- check_shape_extraction: przerwanie przebiegu przy błędzie ekstrakcji (spec: < 1e-8) ---
-
 class AdditiveEBM:
-    """Atrapa EBM: wkłady cech liczone z podanych funkcji kształtu (eval_terms, term_names_)."""
+    """Atrapa EBM z wkładami liczonymi z podanych funkcji kształtu."""
 
     def __init__(self, shapes):
         self.shapes = shapes

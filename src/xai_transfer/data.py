@@ -7,7 +7,6 @@ import openml
 import pandas as pd
 from sklearn.model_selection import train_test_split
 
-ROW_ID = "row_id"
 
 @dataclass
 class Split:
@@ -280,18 +279,15 @@ def check_split(s: Split, metadata: dict | None = None, allow_missing: bool = Fa
     }
 
 
+ROW_ID = "row_id"
+
+
 def seed_dir(dataset_name: str, seed: int, root: str | Path = "data/processed") -> Path:
-    """Katalog podziału dla danego seeda: data/processed/<zbiór>/seed_<k>/"""
     return Path(root) / dataset_name / f"seed_{seed}"
 
 
 def make_seed_split(X: pd.DataFrame, y: pd.Series, test_size: float, seed: int) -> Split:
-    """Stratyfikowany podział, w którym indeks każdej ramki to row_id.
-
-    row_id to numer wiersza w data/interim, więc ta sama próbka ma ten sam
-    identyfikator we wszystkich seedach (inaczej niż w make_split, który
-    resetuje indeks).
-    """
+    """Dzieli dane stratyfikowanie; indeks row_id (numer wiersza w data/interim) jest wspólny dla seedów."""
     if len(X) != len(y):
         raise ValueError("X i y mają różną liczbę wierszy")
     if not 0 < test_size < 1:
@@ -309,7 +305,7 @@ def make_seed_split(X: pd.DataFrame, y: pd.Series, test_size: float, seed: int) 
 
 
 def check_seed_split(split: Split, n_total: int | None = None) -> None:
-    """Sprawdza row_id: unikalne, rozłączne między train i test, zgodne z y."""
+    """Sprawdza, czy row_id są unikalne, rozłączne między train i test oraz zgodne z y."""
     problems = []
     tr, te = split.X_train.index, split.X_test.index
     if tr.name != ROW_ID or te.name != ROW_ID:
@@ -333,7 +329,6 @@ def save_seed_split(
     metadata: dict,
     output_dir: str | Path = "data/processed",
 ) -> Path:
-    """Zapisuje podział razem z indeksem row_id (index=True)."""
     check_seed_split(split)
     path = seed_dir(dataset_name, seed, output_dir)
     path.mkdir(parents=True, exist_ok=True)
@@ -349,7 +344,7 @@ def save_seed_split(
 def load_seed_split(
     dataset_name: str, seed: int, input_dir: str | Path = "data/processed"
 ) -> tuple[Split, dict]:
-    """Wczytuje podział dla seeda; kategorie train/test są ujednolicone."""
+    """Wczytuje podział dla seeda i ujednolica kategorie train/test."""
     path = seed_dir(dataset_name, seed, input_dir)
     files = ["X_train.parquet", "X_test.parquet", "y_train.parquet", "y_test.parquet", "metadata.json"]
     missing = [f for f in files if not (path / f).exists()]
